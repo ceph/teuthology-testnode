@@ -48,6 +48,7 @@ RUN dnf -y install \
     openssh-server \
     hostname \
     python3-pip \
+    python3-packaging \
     httpd \
     chrony \
     iproute \
