@@ -1,8 +1,10 @@
 FROM quay.io/rockylinux/rockylinux:10
 # fuse-overlayfs is listed explicitly: on EL9 podman Required it, on EL10 it is
 # only a Suggests of containers-common, but storage.conf below relies on it.
+# Set shadow-utils' file caps directly; rpm --setcaps fails on Rocky 10.
 RUN dnf -y update && \
-    rpm --setcaps shadow-utils 2>/dev/null && \
+    setcap cap_setuid=ep /usr/bin/newuidmap && \
+    setcap cap_setgid=ep /usr/bin/newgidmap && \
     dnf -y install podman crun fuse-overlayfs --exclude container-selinux && \
     dnf clean all && \
     rm -rf /var/cache /var/log/dnf* /var/log/yum*
