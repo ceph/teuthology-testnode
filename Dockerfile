@@ -1,7 +1,9 @@
-FROM quay.io/centos/centos:stream9
+FROM quay.io/rockylinux/rockylinux:10
+# fuse-overlayfs is listed explicitly: on EL9 podman Required it, on EL10 it is
+# only a Suggests of containers-common, but storage.conf below relies on it.
 RUN dnf -y update && \
     rpm --setcaps shadow-utils 2>/dev/null && \
-    dnf -y install podman crun --exclude container-selinux && \
+    dnf -y install podman crun fuse-overlayfs --exclude container-selinux && \
     dnf clean all && \
     rm -rf /var/cache /var/log/dnf* /var/log/yum*
 RUN useradd podman; \
@@ -18,12 +20,18 @@ ADD https://raw.githubusercontent.com/containers/image_build/main/podman/podman-
 ADD https://raw.githubusercontent.com/containers/image_build/main/podman/podman-containers.conf /root/.config/containers/containers.conf
 RUN chown podman:podman -R /home/podman; \
     echo 'podman:podman' | chpasswd
-RUN chmod 644 /etc/containers/containers.conf; \
-    sed -i \
-      -e 's|^#mount_program|mount_program|g' \
-      -e '/additionalimage.*/a "/var/lib/shared",' \
-      -e 's|^mountopt[[:space:]]*=.*$|mountopt = "nodev,fsync=0"|g' \
-      /etc/containers/storage.conf
+# EL10's containers-common no longer installs /etc/containers/storage.conf (it
+# is a %ghost; defaults live in /usr/share/containers/storage.conf), so apply
+# our overrides as a drop-in instead of sed-editing that file.
+RUN chmod 644 /etc/containers/containers.conf && \
+    mkdir -p /etc/containers/storage.conf.d && \
+    printf '%s\n' \
+      '[storage.options]' \
+      'additionalimagestores = ["/var/lib/shared"]' \
+      '[storage.options.overlay]' \
+      'mount_program = "/usr/bin/fuse-overlayfs"' \
+      'mountopt = "nodev,fsync=0"' \
+      > /etc/containers/storage.conf.d/20-testnode.conf
 RUN mkdir -p /var/lib/shared/overlay-images /var/lib/shared/overlay-layers /var/lib/shared/vfs-images /var/lib/shared/vfs-layers; \
     touch /var/lib/shared/overlay-images/images.lock; \
     touch /var/lib/shared/overlay-layers/layers.lock; \
@@ -40,7 +48,6 @@ RUN dnf -y install \
     python3-pip \
     httpd \
     chrony \
-    hostname \
     iproute \
     procps \
     udev \
